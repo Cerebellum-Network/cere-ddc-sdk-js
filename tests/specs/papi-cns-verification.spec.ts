@@ -1,0 +1,220 @@
+import { UriSigner, createRandomSigner, type Signer } from '@cere-ddc-sdk/blockchain';
+import { CnsApi, CnsRecordVerificationError, StorageNode, type CnsSignerPolicy } from '@cere-ddc-sdk/ddc';
+import { DdcClient } from '@cere-ddc-sdk/ddc-client';
+
+// Offline unit tests: the CNS gRPC client inside `CnsApi` is replaced with a stub that plays
+// the storage node, so every record a test returns is one a (possibly malicious) node could serve.
+
+const OWNER_SEED = 'bottom drive obey lake curtain smoke basket hold race lonely fit walk';
+const BUCKET_ID = 7n;
+const NAME = 'site-root';
+const CID = new Uint8Array([1, 85, 18, 32, ...new Array(32).fill(7)]);
+const OTHER_CID = new Uint8Array([1, 85, 18, 32, ...new Array(32).fill(9)]);
+
+const SR_25519 = 1;
+const ED_25519 = 0;
+
+type WireRecord = {
+  cid: Uint8Array;
+  name: string;
+  ttl?: number;
+  signature?: { algorithm: number; signer: Uint8Array; value: Uint8Array };
+};
+
+// Protobuf encoding of `cns.Record` without its signature (field 2 = cid, 3 = name), written by
+// hand so the test does not reuse the code under test to build the signed bytes.
+const encodeUnsignedRecord = ({ cid, name }: { cid: Uint8Array; name: string }) => {
+  const nameBytes = new TextEncoder().encode(name);
+
+  return new Uint8Array([0x12, cid.length, ...cid, 0x1a, nameBytes.length, ...nameBytes]);
+};
+
+const signRecord = async (signer: Signer, record: { cid: Uint8Array; name: string }, wrap = false) => {
+  await signer.isReady();
+
+  let message = encodeUnsignedRecord(record);
+
+  if (wrap) {
+    const encoder = new TextEncoder();
+    message = new Uint8Array([...encoder.encode('<Bytes>'), ...message, ...encoder.encode('</Bytes>')]);
+  }
+
+  const value = await signer.sign(message);
+
+  return {
+    ...record,
+    signature: { algorithm: signer.type === 'ed25519' ? ED_25519 : SR_25519, signer: signer.publicKey, value },
+  };
+};
+
+const createCnsApi = (record: WireRecord | undefined, options: ConstructorParameters<typeof CnsApi>[1] = {}) => {
+  const cnsApi = new CnsApi({} as any, options);
+
+  (cnsApi as any).api = {
+    get: async () => ({ response: { record } }),
+  };
+
+  return cnsApi;
+};
+
+const ownerOnly =
+  (owner: Signer): CnsSignerPolicy =>
+  ({ signer }) =>
+    signer === owner.address;
+
+const getRecord = (cnsApi: CnsApi, name = NAME) => cnsApi.getRecord({ bucketId: BUCKET_ID, name });
+
+describe('CNS record verification (unit, offline)', () => {
+  const owner = new UriSigner(OWNER_SEED);
+  const stranger = createRandomSigner();
+
+  it('accepts a record signed by the bucket owner', async () => {
+    const record = await signRecord(owner, { cid: CID, name: NAME });
+    const result = await getRecord(createCnsApi(record, { isTrustedCnsSigner: ownerOnly(owner) }));
+
+    expect(result?.cid).toEqual(CID);
+    expect(result?.signature.signer).toBe(owner.address);
+  });
+
+  it('accepts an ed25519 owner signature', async () => {
+    const edOwner = new UriSigner(OWNER_SEED, { type: 'ed25519' });
+    const record = await signRecord(edOwner, { cid: CID, name: NAME });
+
+    await expect(getRecord(createCnsApi(record, { isTrustedCnsSigner: ownerOnly(edOwner) }))).resolves.toBeDefined();
+  });
+
+  it('accepts an owner signature over the <Bytes>-wrapped message, as storage nodes do', async () => {
+    const record = await signRecord(owner, { cid: CID, name: NAME }, true);
+
+    await expect(getRecord(createCnsApi(record, { isTrustedCnsSigner: ownerOnly(owner) }))).resolves.toBeDefined();
+  });
+
+  it('rejects a forged signature that claims the owner as signer', async () => {
+    const record = await signRecord(owner, { cid: CID, name: NAME });
+    const forged = { ...record, signature: { ...record.signature, value: new Uint8Array(64).fill(1) } };
+
+    await expect(getRecord(createCnsApi(forged, { isTrustedCnsSigner: ownerOnly(owner) }))).rejects.toThrow(
+      /signature is invalid/,
+    );
+  });
+
+  it('rejects a valid signature from a key that is not the owner', async () => {
+    const record = await signRecord(stranger, { cid: OTHER_CID, name: NAME });
+
+    await expect(getRecord(createCnsApi(record, { isTrustedCnsSigner: ownerOnly(owner) }))).rejects.toThrow(
+      CnsRecordVerificationError,
+    );
+    await expect(getRecord(createCnsApi(record, { isTrustedCnsSigner: ownerOnly(owner) }))).rejects.toThrow(
+      /not trusted/,
+    );
+  });
+
+  it('rejects an owner-signed record whose cid was tampered with', async () => {
+    const record = await signRecord(owner, { cid: CID, name: NAME });
+    const tampered = { ...record, cid: OTHER_CID };
+
+    await expect(getRecord(createCnsApi(tampered, { isTrustedCnsSigner: ownerOnly(owner) }))).rejects.toThrow(
+      /signature is invalid/,
+    );
+  });
+
+  it('rejects an owner-signed record served for a different name', async () => {
+    const record = await signRecord(owner, { cid: OTHER_CID, name: 'old-root' });
+
+    await expect(getRecord(createCnsApi(record, { isTrustedCnsSigner: ownerOnly(owner) }))).rejects.toThrow(
+      /returned a record for name "old-root"/,
+    );
+  });
+
+  it('rejects an unsigned record instead of reporting it as not found', async () => {
+    await expect(getRecord(createCnsApi({ cid: CID, name: NAME }))).rejects.toThrow(/not signed/);
+  });
+
+  it('rejects every signer when no policy is configured and the SDK has no signer', async () => {
+    const record = await signRecord(owner, { cid: CID, name: NAME });
+
+    await expect(getRecord(createCnsApi(record))).rejects.toThrow(/not trusted/);
+  });
+
+  it("trusts the SDK's own signer without a policy", async () => {
+    const record = await signRecord(owner, { cid: CID, name: NAME });
+
+    await expect(getRecord(createCnsApi(record, { signer: owner }))).resolves.toBeDefined();
+  });
+
+  it('still returns undefined when the node has no record', async () => {
+    await expect(getRecord(createCnsApi(undefined, { isTrustedCnsSigner: ownerOnly(owner) }))).resolves.toBeUndefined();
+  });
+
+  it('returns records unchecked when verifyCnsRecords is false', async () => {
+    const record = await signRecord(stranger, { cid: OTHER_CID, name: NAME });
+    const result = await getRecord(createCnsApi(record, { verifyCnsRecords: false }));
+
+    expect(result?.cid).toEqual(OTHER_CID);
+  });
+
+  it('verifies the signature putRecord produces', async () => {
+    let stored: WireRecord | undefined;
+    const writer = createCnsApi(undefined, { signer: owner });
+
+    (writer as any).api.put = async ({ record }: { record: WireRecord }) => {
+      stored = record;
+    };
+
+    await writer.putRecord({ bucketId: BUCKET_ID, record: { cid: CID, name: NAME } });
+
+    expect(stored?.signature).toBeDefined();
+    await expect(getRecord(createCnsApi(stored, { isTrustedCnsSigner: ownerOnly(owner) }))).resolves.toBeDefined();
+  });
+});
+
+describe('DdcClient CNS signer policy (unit, offline)', () => {
+  const owner = new UriSigner(OWNER_SEED);
+  const stranger = createRandomSigner();
+  const clusterId = '0x0000000000000000000000000000000000000000000000000000000000000000';
+
+  const createClient = (isTrustedCnsSigner?: CnsSignerPolicy) => {
+    const chain = {
+      customers: {
+        getBucket: async (bucketId: bigint) => ({ bucketId, ownerId: owner.address, clusterId, isPublic: true }),
+      },
+    };
+
+    return new DdcClient(createRandomSigner(), {
+      blockchain: chain as any,
+      clusterId,
+      storageUrl: 'https://storage.example',
+      isTrustedCnsSigner,
+    });
+  };
+
+  // The policy DdcClient actually wired into the CNS read path.
+  const cnsReadPolicy = async (client: DdcClient): Promise<CnsSignerPolicy> => {
+    const node: StorageNode = await (client as any).ddcNode.resolver.getNode('read-cns-record', BUCKET_ID);
+
+    return (node as any).cnsApi.options.isTrustedCnsSigner;
+  };
+
+  it('trusts the on-chain bucket owner on the CNS read path', async () => {
+    await owner.isReady();
+    const policy = await cnsReadPolicy(createClient());
+
+    await expect(policy({ bucketId: BUCKET_ID, name: NAME, signer: owner.address })).resolves.toBe(true);
+  });
+
+  it("rejects other keys unless the caller's policy approves them", async () => {
+    await stranger.isReady();
+    const params = { bucketId: BUCKET_ID, name: NAME, signer: stranger.address };
+
+    await expect((await cnsReadPolicy(createClient()))(params)).resolves.toBe(false);
+    await expect(
+      (await cnsReadPolicy(createClient(({ signer }) => signer === stranger.address)))(params),
+    ).resolves.toBe(true);
+  });
+
+  it('keeps verification on by default', async () => {
+    const node: StorageNode = await (createClient() as any).ddcNode.resolver.getNode('read-cns-record', BUCKET_ID);
+
+    expect((node as any).cnsApi.options.verifyCnsRecords).not.toBe(false);
+  });
+});

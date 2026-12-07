@@ -2,7 +2,7 @@ import { RpcError } from '@protobuf-ts/runtime-rpc';
 import type { Signer } from '@cere-ddc-sdk/blockchain';
 
 import { RpcTransport } from '../transports';
-import { createRpcMeta as createAuthRpcMeta, AuthMetaParams } from '../auth';
+import { createRpcMeta as createAuthRpcMeta, AuthMetaParams, getSdkSigner } from '../auth';
 import { Logger, LoggerOptions, createLogger } from '../logger';
 import { GrpcStatus } from '../grpc/status';
 import { createSignature, mapSignature, Signature } from '../signature';
@@ -14,6 +14,13 @@ import {
   CorrelationMetaParams,
   createRpcMeta as createCorrelationRpcMeta,
 } from '../activity';
+import {
+  CnsRecordVerificationError,
+  CnsVerificationOptions,
+  createCnsSignatureMessage,
+  isCnsRecordSignatureValid,
+  isSameAccount,
+} from './verifyCnsRecord';
 
 export type Record = Omit<ProtoRecord, 'signature'> & {
   signature: Signature;
@@ -31,22 +38,17 @@ type GetRequest = CorrelationMetaParams &
     cacheControl?: 'no-cache';
   };
 
-const createSignatureMessage = (record: Omit<Record, 'signature'>) => {
-  const message = ProtoRecord.create(record);
+export type CnsApiOptions = LoggerOptions &
+  CnsVerificationOptions & {
+    signer?: Signer;
 
-  return ProtoRecord.toBinary(message);
-};
-
-export type CnsApiOptions = LoggerOptions & {
-  signer?: Signer;
-
-  /**
-   * TODO: Remove this option in the next major version.
-   *
-   * @deprecated There is no acknowledgment mechanism in the CNS API anymore.
-   * */
-  enableAcks?: boolean;
-};
+    /**
+     * TODO: Remove this option in the next major version.
+     *
+     * @deprecated There is no acknowledgment mechanism in the CNS API anymore.
+     * */
+    enableAcks?: boolean;
+  };
 
 /**
  * The `CnsApi` class provides methods to interact with the DDC CNS API.
@@ -104,7 +106,7 @@ export class CnsApi {
       throw new Error('Unnable to store CNS record. Signer required!');
     }
 
-    const signature = await createSignature(signer, createSignatureMessage(record), { token });
+    const signature = await createSignature(signer, createCnsSignatureMessage(record), { token });
 
     meta.request = await createActivityRequest(
       { bucketId, size: ProtoRecord.toBinary(record).byteLength, requestType: ActivityRequestType.STORE },
@@ -126,7 +128,10 @@ export class CnsApi {
    *
    * @param request - An object that includes the token, bucket ID, and record name to retrieve.
    *
-   * @returns The retrieved record with its signature.
+   * @returns The retrieved record with its signature, or `undefined` when the node has no record by that name.
+   *
+   * @throws `CnsRecordVerificationError` when the record is unsigned, its signature is invalid, or its
+   * signer is not trusted for the bucket (see {@link CnsVerificationOptions}).
    *
    * @example
    *
@@ -175,18 +180,72 @@ export class CnsApi {
       }
     }
 
-    if (!record?.signature) {
+    if (!record) {
       this.logger.debug({ name, bucketId, correlationId }, 'CNS record not found');
 
       return undefined;
+    }
+
+    if (this.options.verifyCnsRecords === false) {
+      if (!record.signature) {
+        return undefined;
+      }
+    } else {
+      await this.verifyRecord(bucketId, name, record);
     }
 
     this.logger.debug({ record, correlationId }, 'CNS record retrieved');
 
     return {
       ...record,
-      signature: mapSignature(record.signature),
+      signature: mapSignature(record.signature!),
       cid: new Uint8Array(record.cid),
     };
+  }
+
+  /**
+   * Throws unless the record is validly signed by a key trusted for the bucket. A node can sign
+   * a record with any key, so a valid signature alone proves nothing about who wrote it.
+   */
+  private async verifyRecord(bucketId: bigint, name: string, record: ProtoRecord) {
+    const fail = (reason: string): never => {
+      throw new CnsRecordVerificationError(
+        `CNS record "${name}" in bucket ${bucketId} was rejected: ${reason}`,
+        bucketId,
+        name,
+      );
+    };
+
+    if (record.name !== name) {
+      fail(`the node returned a record for name "${record.name}"`);
+    }
+
+    if (!record.signature) {
+      fail('it is not signed');
+    }
+
+    if (!isCnsRecordSignatureValid(record)) {
+      fail('its signature is invalid');
+    }
+
+    const signer = mapSignature(record.signature!).signer;
+
+    if (!(await this.isTrustedSigner(bucketId, name, signer))) {
+      fail(`its signer ${signer} is not trusted for this bucket`);
+    }
+  }
+
+  private async isTrustedSigner(bucketId: bigint, name: string, signer: string) {
+    const { signer: ownSigner, isTrustedCnsSigner } = this.options;
+
+    if (ownSigner) {
+      await ownSigner.isReady();
+
+      if (isSameAccount(ownSigner.address, signer) || getSdkSigner(ownSigner, signer)) {
+        return true;
+      }
+    }
+
+    return isTrustedCnsSigner ? isTrustedCnsSigner({ bucketId, name, signer }) : false;
   }
 }
