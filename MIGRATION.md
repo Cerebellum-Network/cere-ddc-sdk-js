@@ -53,6 +53,13 @@ A record signs only its CID, name and TTL. A node can still serve an older recor
 a record the same account wrote under that name in another bucket. Binding the bucket and a version into
 the signed record needs a storage node change and is planned.
 
+## `StorageNodeProps` no longer has `domain` and `ssl`
+
+`@cere-ddc-sdk/blockchain` no longer reads or writes a storage node's `domain` and `ssl`, in step with
+the chain no longer storing them. Remove them from code that builds `StorageNodeProps`. Creating or
+updating a storage node with 4.0 needs a chain running the runtime from blockchain-node#778; on an
+older runtime, keep using 3.x for node management.
+
 # Migrating from 2.x to 3.0
 
 `@cere-ddc-sdk/blockchain` 3.0 replaces its `@polkadot/api` ("legacy") chain

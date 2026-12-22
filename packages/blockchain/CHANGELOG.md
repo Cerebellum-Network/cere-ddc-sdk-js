@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.0.0](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/compare/v3.0.1...v4.0.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* `StorageNodeProps` no longer has `domain` and `ssl`, and creating or updating a storage node no longer sends them. This needs a chain running the runtime from blockchain-node#778 ([#327](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/issues/327)).
+
+
+### Features
+
+* remove domain and ssl from StorageNodeProps ([#327](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/issues/327)) ([f0c98d8](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/commit/f0c98d8008d4fda78d19884e261517ffd65ff9ba))
+
+
+
 ## [3.0.1](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/compare/v3.0.0...v3.0.1) (2026-07-30)
 
 
