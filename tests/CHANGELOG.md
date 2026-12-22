@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.0.0](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/compare/v3.1.2...v4.0.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ddc:** CNS records are verified by default. Reads throw CnsRecordVerificationError for records not signed by the bucket owner, the client's own account, or a signer approved by isTrustedCnsSigner. Records written through a browser wallet with 3.x must be stored again. Set verifyCnsRecords: false (CLI: --no-verifyCns) to keep the 3.x behaviour. See MIGRATION.md.
+* **blockchain:** `StorageNodeProps` no longer has `domain` and `ssl`, and creating or updating a storage node no longer sends them. This needs a chain running the runtime from blockchain-node#778 ([#327](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/issues/327)).
+
+
+### Features
+
+* **ddc:** verify CNS record signers on read ([#328](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/issues/328)) ([c3163a6](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/commit/c3163a66a38327146e285e59afb0ca679fa80706))
+* remove domain and ssl from StorageNodeProps ([#327](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/issues/327)) ([f0c98d8](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/commit/f0c98d8008d4fda78d19884e261517ffd65ff9ba))
+
+
+
 ## [3.1.2](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/compare/v3.1.1...v3.1.2) (2026-12-22)
 
 
