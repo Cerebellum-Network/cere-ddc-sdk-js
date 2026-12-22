@@ -1,8 +1,8 @@
 import fs from 'fs/promises';
-import path from 'path';
 import { DagNodeUri, DdcClient } from '@cere-ddc-sdk/ddc-client';
 
 import { downloadFile } from './downloadFile';
+import { resolveLinkPath } from './resolveLinkPath';
 import { isCLIDirData } from '../upload/uploadDir';
 
 export type DownloadDirOptions = {
@@ -30,12 +30,13 @@ export const downloadDir = async (
     throw new Error('The requested directory was not uploaded by the CLI.');
   }
 
-  await fs.mkdir(dest, { recursive: true });
-  const promises = response.links.map((link) => {
-    const filePath = path.join(dest, link.name);
+  // Check every entry before writing anything, so a bad name leaves the destination untouched.
+  const files = response.links.map((link) => ({ cid: link.cid, filePath: resolveLinkPath(dest, link.name) }));
 
-    return downloadFile(client, link.cid, filePath, { bucketId, accessToken, correlationId });
-  });
+  await fs.mkdir(dest, { recursive: true });
+  const promises = files.map(({ cid, filePath }) =>
+    downloadFile(client, cid, filePath, { bucketId, accessToken, correlationId }),
+  );
 
   await Promise.all(promises);
 };
