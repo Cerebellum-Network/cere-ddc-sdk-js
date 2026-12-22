@@ -26,6 +26,11 @@ export type CnsVerificationOptions = {
    * SDK's own signer or approved by `isTrustedCnsSigner`; otherwise the read throws a
    * `CnsRecordVerificationError`. Set it to `false` only to read records written by keys you
    * cannot list yet; the node serving them is then trusted to map names to the right CIDs.
+   *
+   * What the check does not cover yet: a record signs only its CID, name and TTL. A node can
+   * therefore still serve an older record for the same name, or a record the same signer wrote
+   * under that name in another bucket. Binding the bucket and a version into the signed record
+   * needs a storage node change and is planned.
    */
   verifyCnsRecords?: boolean;
 

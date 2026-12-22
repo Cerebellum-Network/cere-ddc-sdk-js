@@ -127,7 +127,12 @@ export class CnsApi {
       throw new Error('Unnable to store CNS record. Signer required!');
     }
 
-    const signature = await createSignature(signer, createCnsSignatureMessage(record), { token });
+    /**
+     * Sign with the account key itself, not the SDK's per-session key: readers can verify the account
+     * against the bucket owner, but cannot verify a session key, which is random and not stored. With
+     * a browser wallet this asks the wallet to sign each record.
+     */
+    const signature = await createSignature(signer, createCnsSignatureMessage(record));
 
     meta.request = await createActivityRequest(
       { bucketId, size: ProtoRecord.toBinary(record).byteLength, requestType: ActivityRequestType.STORE },

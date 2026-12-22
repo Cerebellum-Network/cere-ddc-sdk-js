@@ -1,6 +1,20 @@
-import { UriSigner, createRandomSigner, type Signer } from '@cere-ddc-sdk/blockchain';
-import { CnsApi, CnsRecordVerificationError, StorageNode, type CnsSignerPolicy } from '@cere-ddc-sdk/ddc';
-import { DdcClient } from '@cere-ddc-sdk/ddc-client';
+import {
+  UriSigner,
+  Web3Signer,
+  StorageNodeMode,
+  createRandomSigner,
+  encodeAddress,
+  type Signer,
+} from '@cere-ddc-sdk/blockchain';
+import {
+  Cid,
+  CnsApi,
+  CnsRecord,
+  CnsRecordVerificationError,
+  StorageNode,
+  type CnsSignerPolicy,
+} from '@cere-ddc-sdk/ddc';
+import { DdcClient, CnsRecordVerificationError as ClientCnsRecordVerificationError } from '@cere-ddc-sdk/ddc-client';
 
 // Offline unit tests: the CNS gRPC client inside `CnsApi` is replaced with a stub that plays
 // the storage node, so every record a test returns is one a (possibly malicious) node could serve.
@@ -173,12 +187,13 @@ describe('DdcClient CNS signer policy (unit, offline)', () => {
   const stranger = createRandomSigner();
   const clusterId = '0x0000000000000000000000000000000000000000000000000000000000000000';
 
-  const createClient = (isTrustedCnsSigner?: CnsSignerPolicy) => {
-    const chain = {
-      customers: {
-        getBucket: async (bucketId: bigint) => ({ bucketId, ownerId: owner.address, clusterId, isPublic: true }),
-      },
-    };
+  const ownerBucket = async (bucketId: bigint) => ({ bucketId, ownerId: owner.address, clusterId, isPublic: true });
+
+  const createClient = (
+    isTrustedCnsSigner?: CnsSignerPolicy,
+    getBucket: (bucketId: bigint) => Promise<any> = ownerBucket,
+  ) => {
+    const chain = { customers: { getBucket } };
 
     return new DdcClient(createRandomSigner(), {
       blockchain: chain as any,
@@ -216,5 +231,85 @@ describe('DdcClient CNS signer policy (unit, offline)', () => {
     const node: StorageNode = await (createClient() as any).ddcNode.resolver.getNode('read-cns-record', BUCKET_ID);
 
     expect((node as any).cnsApi.options.verifyCnsRecords).not.toBe(false);
+  });
+
+  it('looks up a bucket owner once, not on every CNS read', async () => {
+    await owner.isReady();
+    let lookups = 0;
+    const getBucket = (bucketId: bigint) => {
+      lookups += 1;
+
+      return ownerBucket(bucketId);
+    };
+    const policy = await cnsReadPolicy(createClient(undefined, getBucket));
+
+    for (let i = 0; i < 5; i++) {
+      await expect(policy({ bucketId: BUCKET_ID, name: NAME, signer: owner.address })).resolves.toBe(true);
+    }
+
+    expect(lookups).toBe(1);
+  });
+
+  it('does not cache a failed owner lookup', async () => {
+    await owner.isReady();
+    let lookups = 0;
+    const getBucket = async (bucketId: bigint) => {
+      lookups += 1;
+
+      if (lookups === 1) {
+        throw new Error('RPC down');
+      }
+
+      return ownerBucket(bucketId);
+    };
+    const policy = await cnsReadPolicy(createClient(undefined, getBucket));
+    const params = { bucketId: BUCKET_ID, name: NAME, signer: owner.address };
+
+    await expect(policy(params)).rejects.toThrow('RPC down');
+    await expect(policy(params)).resolves.toBe(true);
+  });
+
+  it('exports CnsRecordVerificationError from ddc-client', () => {
+    expect(ClientCnsRecordVerificationError).toBe(CnsRecordVerificationError);
+  });
+});
+
+describe('CNS records written through a browser wallet (unit, offline)', () => {
+  const owner = new UriSigner(OWNER_SEED);
+
+  // A browser extension account. Like polkadot-js, it signs data wrapped in <Bytes>…</Bytes>.
+  const createWalletSigner = async () => {
+    await owner.isReady();
+    const encoder = new TextEncoder();
+    const polkadotSigner = {
+      publicKey: owner.publicKey,
+      signBytes: (bytes: Uint8Array) =>
+        owner.sign(new Uint8Array([...encoder.encode('<Bytes>'), ...bytes, ...encoder.encode('</Bytes>')])),
+    };
+
+    return new Web3Signer({ address: owner.address, type: 'sr25519', polkadotSigner } as any);
+  };
+
+  it('signs with the wallet account, so the owner can still read the name after a page reload', async () => {
+    const wallet = await createWalletSigner();
+    const node = new StorageNode(wallet, {
+      mode: StorageNodeMode.Full,
+      url: 'https://storage.example',
+      grpcUrl: 'https://storage.example',
+      httpUrl: 'https://storage.example',
+    });
+    let stored: WireRecord | undefined;
+
+    (node as any).cnsApi.api.put = async ({ record }: { record: WireRecord }) => {
+      stored = record;
+    };
+
+    await node.storeCnsRecord(BUCKET_ID, new CnsRecord(new Cid(CID).toString(), NAME));
+
+    expect(encodeAddress(stored!.signature!.signer)).toBe(encodeAddress(owner.address));
+
+    const reloaded = await createWalletSigner();
+
+    await expect(getRecord(createCnsApi(stored, { signer: reloaded }))).resolves.toBeDefined();
   });
 });

@@ -250,9 +250,17 @@ export const Playground = () => {
 
     try {
       const dagNodeData = JSON.stringify({ createTime: Date.now() });
-      const existingDagNode = await client!
-        .read(new DagNodeUri(bucketId!, cnsName))
-        .catch(() => new DagNode(dagNodeData));
+      /**
+       * Start a new file list only when the name does not exist yet. Any other failure, such as a CNS record
+       * that fails verification, must stop the upload, or storing the new list would replace the existing one.
+       */
+      const existingDagNode = await client!.read(new DagNodeUri(bucketId!, cnsName)).catch((error) => {
+        if (error instanceof Error && error.message.startsWith('Cannot resolve CNS name')) {
+          return new DagNode(dagNodeData);
+        }
+
+        throw error;
+      });
 
       const file = new File(acceptedFile.stream(), { size: acceptedFile.size });
       const uri = await client!.store(bucketId!, file);

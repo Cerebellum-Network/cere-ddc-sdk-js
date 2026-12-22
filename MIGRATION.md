@@ -1,3 +1,58 @@
+# Migrating from 3.x to 4.0
+
+## CNS records are checked before use
+
+From 4.0, the SDK checks every CNS record a node returns before resolving a name with it. Without the
+check, a node could point a name at different content. A record is accepted only if:
+
+- its signature is valid;
+- it is the record for the name you asked for;
+- its signer is the bucket's on-chain owner (`DdcClient` looks this up), your own signing account, or
+  approved by your `isTrustedCnsSigner` policy.
+
+Otherwise `read`, `resolveName` and `getCnsRecord` throw `CnsRecordVerificationError`, exported from
+both `@cere-ddc-sdk/ddc` and `@cere-ddc-sdk/ddc-client`. A name that does not exist still behaves as
+before.
+
+### Who is affected
+
+- **Names written by an account other than the bucket owner**, for example with an access token the
+  owner delegated. Approve those accounts:
+
+  ```ts
+  const trusted = new Set(['5Grw...', '5FHn...']); // SS58 addresses of accounts allowed to write names
+
+  const client = await DdcClient.create(signer, {
+    // ...
+    isTrustedCnsSigner: ({ signer }) => trusted.has(signer),
+  });
+  ```
+
+  `signer` is an SS58 address with the Cere prefix. To compare addresses with any prefix, use
+  `isSameAccount` from `@cere-ddc-sdk/ddc`.
+
+- **Names written through a browser wallet (`Web3Signer`) with SDK 3.x.** 3.x signed these records
+  with a random per-session key that no one can verify later, so they are rejected even for the owner.
+  Store each such name again with 4.0 to re-sign it with the wallet account.
+
+- **CLI users** reading names written by other accounts: pass `--trustedCnsSigner <address>` (repeat it
+  for more addresses).
+
+To keep the 3.x behaviour while you migrate, set `verifyCnsRecords: false` (CLI: `--no-verifyCns`). The
+node serving the record is then trusted to map names to the right content.
+
+### Browser wallets sign each name write
+
+`storeCnsRecord`, and `store` with a `name`, now sign the record with the wallet account itself instead
+of the per-session key. A browser wallet therefore asks the user to approve each name write. Other
+operations still use the session key and don't prompt.
+
+### What the check does not cover yet
+
+A record signs only its CID, name and TTL. A node can still serve an older record for the same name, or
+a record the same account wrote under that name in another bucket. Binding the bucket and a version into
+the signed record needs a storage node change and is planned.
+
 # Migrating from 2.x to 3.0
 
 `@cere-ddc-sdk/blockchain` 3.0 replaces its `@polkadot/api` ("legacy") chain

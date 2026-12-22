@@ -63,6 +63,17 @@ yargs(hideBin(process.argv))
     default: '',
     describe: 'Passphrase to unlock the actor wallet signer',
   })
+  .option('trustedCnsSigner', {
+    type: 'string',
+    array: true,
+    describe:
+      'Address whose CNS records are accepted, besides the bucket owner and the actor wallet. Repeat for more addresses',
+  })
+  .option('verifyCns', {
+    type: 'boolean',
+    default: true,
+    describe: 'Check CNS records before using them. Use --no-verifyCns only to read names from writers you cannot list',
+  })
   .option('logLevel', {
     alias: 'log',
     choices: ['silent', 'warn', 'info', 'debug', 'error'],

@@ -67,6 +67,11 @@ export type DdcClientConfig = LoggerOptions &
     retries?: number | OpperationRetryOptions;
   };
 
+/**
+ * How long a bucket owner read from the chain is trusted for CNS record checks.
+ */
+const BUCKET_OWNER_CACHE_TTL = 60_000;
+
 type DepositBalanceOptions = {
   allowExtra?: boolean;
 };
@@ -84,6 +89,7 @@ export class DdcClient {
   private readonly signer: Signer;
   private readonly logger: Logger;
   private readonly clusterId: ClusterId;
+  private readonly bucketOwners = new Map<BucketId, { ownerId: Promise<AccountId | undefined>; expiresAt: number }>();
 
   constructor(uriOrSigner: Signer | string, config: DdcClientConfig) {
     if (!config?.clusterId) {
@@ -371,13 +377,36 @@ export class DdcClient {
   }
 
   /**
+   * The bucket's on-chain owner, cached for `BUCKET_OWNER_CACHE_TTL` so that CNS reads don't query the
+   * chain each time. A failed lookup is not cached.
+   */
+  private getBucketOwner(bucketId: BucketId) {
+    const cached = this.bucketOwners.get(bucketId);
+
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.ownerId;
+    }
+
+    const ownerId = this.client.customers.getBucket(bucketId).then((bucket) => bucket?.ownerId);
+
+    this.bucketOwners.set(bucketId, { ownerId, expiresAt: Date.now() + BUCKET_OWNER_CACHE_TTL });
+    ownerId.catch(() => {
+      if (this.bucketOwners.get(bucketId)?.ownerId === ownerId) {
+        this.bucketOwners.delete(bucketId);
+      }
+    });
+
+    return ownerId;
+  }
+
+  /**
    * Trusts CNS records signed by the bucket's on-chain owner, then defers to the caller's policy.
    */
   private createCnsSignerPolicy(isTrustedCnsSigner?: CnsSignerPolicy): CnsSignerPolicy {
     return async (params) => {
-      const bucket = await this.client.customers.getBucket(params.bucketId);
+      const ownerId = await this.getBucketOwner(params.bucketId);
 
-      if (bucket && isSameAccount(bucket.ownerId, params.signer)) {
+      if (ownerId && isSameAccount(ownerId, params.signer)) {
         return true;
       }
 
