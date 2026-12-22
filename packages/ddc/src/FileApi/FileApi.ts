@@ -32,6 +32,14 @@ export type PutRawPieceMetadata = Omit<PutRawPieceRequest_Metadata, 'size'> &
 
 export type FileApiOptions = LoggerOptions & {
   signer?: Signer;
+
+  /**
+   * Whether content read from a node is checked against its CID. Defaults to `false`.
+   *
+   * When on, a full read is hashed and compared with the CID, and the read throws if they differ. The
+   * error comes after the last chunk, so chunks already consumed must be discarded. Range reads are
+   * not checked.
+   */
   authenticate?: boolean;
   enableAcks?: boolean;
 };
