@@ -27,19 +27,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Require the ddc-proto read token
+      - name: Require the ddc-proto deploy key
         env:
-          DDC_PROTO_READ_TOKEN: ${{ secrets.DDC_PROTO_READ_TOKEN }}
+          DDC_PROTO_DEPLOY_KEY: ${{ secrets.DDC_PROTO_DEPLOY_KEY }}
         run: |
-          if [ -z "$DDC_PROTO_READ_TOKEN" ]; then
-            echo "::error::secrets.DDC_PROTO_READ_TOKEN is not set; it needs read access to Cerebellum-Network/ddc-proto."
+          if [ -z "$DDC_PROTO_DEPLOY_KEY" ]; then
+            echo "::error::secrets.DDC_PROTO_DEPLOY_KEY is not set; it needs a read-only deploy key on Cerebellum-Network/ddc-proto."
             exit 1
           fi
 
       - uses: actions/checkout@v4
         with:
           repository: Cerebellum-Network/ddc-proto
-          token: ${{ secrets.DDC_PROTO_READ_TOKEN }}
+          ssh-key: ${{ secrets.DDC_PROTO_DEPLOY_KEY }}
           path: ddc-proto
 
       - name: Install protoc
