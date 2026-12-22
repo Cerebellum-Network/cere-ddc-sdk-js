@@ -38,6 +38,27 @@ type GetRequest = CorrelationMetaParams &
     cacheControl?: 'no-cache';
   };
 
+/**
+ * Tells whether a node answered that the requested CNS record does not exist.
+ *
+ * The message is compared too, because nodes also answer `NOT_FOUND` for other reasons, such as a removed bucket.
+ */
+const isAbsentRecordError = (error: unknown) => {
+  if (!(error instanceof RpcError)) {
+    return false;
+  }
+
+  if (error.code === GrpcStatus[GrpcStatus.NOT_FOUND]) {
+    return error.message === 'unknown cns record';
+  }
+
+  /**
+   * TODO: Remove when all storage nodes answer `NOT_FOUND` for an absent record. Older nodes answer `no result` both
+   * for an absent record and when its replicas could not be reached. Newer nodes use it only for the latter.
+   */
+  return error.code === GrpcStatus[GrpcStatus.UNKNOWN] && error.message === 'no result';
+};
+
 export type CnsApiOptions = LoggerOptions &
   CnsVerificationOptions & {
     signer?: Signer;
@@ -169,13 +190,7 @@ export class CnsApi {
 
       record = response.record;
     } catch (error) {
-      /**
-       * TODO: replace error.message === 'no result' with error.code === GrpcStatus[GrpcStatus.NOT_FOUND] when the status is fixed on stroage node side
-       */
-      const isNotFound =
-        error instanceof RpcError && error.code === GrpcStatus[GrpcStatus.UNKNOWN] && error.message === 'no result'; // error.code === GrpcStatus[GrpcStatus.NOT_FOUND];
-
-      if (!isNotFound) {
+      if (!isAbsentRecordError(error)) {
         throw error;
       }
     }
