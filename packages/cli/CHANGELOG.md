@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.1.2](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/compare/v3.1.1...v3.1.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **cli:** validate directory entry names on download ([#332](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/issues/332)) ([8363a66](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/commit/8363a66782d686d4e445be4a357106f3fb4e8d90))
+
+
+
 ## [3.1.1](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/compare/v3.1.0...v3.1.1) (2026-12-22)
 
 **Note:** Version bump only for package @cere-ddc-sdk/cli
