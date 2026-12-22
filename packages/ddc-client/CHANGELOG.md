@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.1.1](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/compare/v3.1.0...v3.1.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ddc:** treat NOT_FOUND "unknown cns record" as an absent CNS record ([#329](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/issues/329)) ([1eb6a7b](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/commit/1eb6a7b4f12dc2fbc6ce895beacf92d8d6ed9922))
+
+
+
 ## [3.1.0](https://github.com/Cerebellum-Network/cere-ddc-sdk-js/compare/v3.0.2...v3.1.0) (2026-11-04)
 
 
