@@ -17,6 +17,9 @@ export {
   AuthTokenOperation,
   StorageNodeMode,
   NodeError,
+  CnsRecordVerificationError,
+  type CnsSignerPolicy,
+  type CnsVerificationOptions,
   type DagNodeStoreOptions,
   type Signer,
 } from '@cere-ddc-sdk/ddc';

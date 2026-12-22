@@ -13,32 +13,34 @@ import {
   withChunkSize,
   streamConsumers,
   OpperationRetryOptions,
+  CnsVerificationOptions,
 } from '@cere-ddc-sdk/ddc';
 
 import { File, FileResponse } from './File';
 import { DEFAULT_BUFFER_SIZE, MAX_BUFFER_SIZE, MIN_BUFFER_SIZE } from './constants';
 
-type Config = LoggerOptions & {
-  /**
-   * The endpoint used for all write operations (and reads, when `cdnUrl` isn't set).
-   */
-  storageUrl: string;
+type Config = LoggerOptions &
+  CnsVerificationOptions & {
+    /**
+     * The endpoint used for all write operations (and reads, when `cdnUrl` isn't set).
+     */
+    storageUrl: string;
 
-  /**
-   * The endpoint used for read operations. Falls back to `storageUrl` when omitted.
-   */
-  cdnUrl?: string;
+    /**
+     * The endpoint used for read operations. Falls back to `storageUrl` when omitted.
+     */
+    cdnUrl?: string;
 
-  /**
-   * How node operations (uploads, reads, DAG node and CNS record calls) are retried when they fail for a
-   * transient, node-side reason, such as a storage node restarting or a coordinator missing its replication
-   * quorum. Pass a number to set how many times to retry after the first attempt (`0` disables retries), or
-   * an object for full control over the backoff. By default an operation is attempted up to five times with
-   * a jittered backoff growing from about 0.5 to 4 seconds, about 7.5-11 seconds in total. Errors such as
-   * access denied or invalid arguments are never retried.
-   */
-  retries?: number | OpperationRetryOptions;
-};
+    /**
+     * How node operations (uploads, reads, DAG node and CNS record calls) are retried when they fail for a
+     * transient, node-side reason, such as a storage node restarting or a coordinator missing its replication
+     * quorum. Pass a number to set how many times to retry after the first attempt (`0` disables retries), or
+     * an object for full control over the backoff. By default an operation is attempted up to five times with
+     * a jittered backoff growing from about 0.5 to 4 seconds, about 7.5-11 seconds in total. Errors such as
+     * access denied or invalid arguments are never retried.
+     */
+    retries?: number | OpperationRetryOptions;
+  };
 
 export type FileStorageConfig = Config;
 
@@ -64,7 +66,15 @@ export class FileStorage {
   private ddcNode: NodeInterface;
   private logger: Logger;
 
-  constructor({ signer, storageUrl, cdnUrl, retries, ...config }: FileStorageConstructorConfig) {
+  constructor({
+    signer,
+    storageUrl,
+    cdnUrl,
+    retries,
+    verifyCnsRecords,
+    isTrustedCnsSigner,
+    ...config
+  }: FileStorageConstructorConfig) {
     // Match `DdcClient`'s upfront validation: an undefined `storageUrl` otherwise
     // flows into the resolver and only surfaces later as an opaque transport error.
     if (!storageUrl) {
@@ -72,7 +82,15 @@ export class FileStorage {
     }
 
     this.logger = createLogger('FileStorage', config);
-    this.ddcNode = createResolverNode({ signer, storageUrl, cdnUrl, retries, logger: this.logger });
+    this.ddcNode = createResolverNode({
+      signer,
+      storageUrl,
+      cdnUrl,
+      retries,
+      verifyCnsRecords,
+      isTrustedCnsSigner,
+      logger: this.logger,
+    });
 
     this.logger.debug(config, 'FileStorage created');
 

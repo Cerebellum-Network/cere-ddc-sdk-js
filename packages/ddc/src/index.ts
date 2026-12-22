@@ -1,7 +1,13 @@
 /**
  * Low level API
  */
-export { CnsApi } from './CnsApi';
+export {
+  CnsApi,
+  CnsRecordVerificationError,
+  isSameAccount,
+  type CnsSignerPolicy,
+  type CnsVerificationOptions,
+} from './CnsApi';
 export { DagApi } from './DagApi';
 export * from './FileApi';
 export * from './Cid';

@@ -2,7 +2,7 @@ import { v4 as uuid } from 'uuid';
 import type { Signer, BucketId, StorageNodeMode } from '@cere-ddc-sdk/blockchain';
 
 import { Cid } from '../Cid';
-import { CnsApi } from '../CnsApi';
+import { CnsApi, CnsVerificationOptions } from '../CnsApi';
 import { DagApi } from '../DagApi';
 import { FileApi } from '../FileApi';
 import { GRPC_REQUEST_INACTIVITY_TIMEOUT } from '../constants';
@@ -26,7 +26,8 @@ import {
 import { createCorrelationId } from '../activity';
 
 export type StorageNodeConfig = RpcTransportOptions &
-  LoggerOptions & {
+  LoggerOptions &
+  CnsVerificationOptions & {
     mode: StorageNodeMode;
     nodeId?: string;
     enableAcks?: boolean;
@@ -104,7 +105,11 @@ export class StorageNode implements NodeInterface {
       enableAcks: config.enableAcks,
     };
 
-    this.cnsApi = new CnsApi(transport, options);
+    this.cnsApi = new CnsApi(transport, {
+      ...options,
+      verifyCnsRecords: config.verifyCnsRecords,
+      isTrustedCnsSigner: config.isTrustedCnsSigner,
+    });
     this.dagApi = new DagApi(transport, options);
     this.fileApi = new FileApi(transport, options);
 

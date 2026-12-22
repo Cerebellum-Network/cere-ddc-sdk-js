@@ -7,6 +7,7 @@ import { EndpointResolver, RouterOperation } from '../routing';
 import { Piece, MultipartPiece } from '../Piece';
 import { DagNode } from '../DagNode';
 import { CnsRecord } from '../CnsRecord';
+import type { CnsVerificationOptions } from '../CnsApi';
 import { Logger, LoggerOptions, bindErrorLogger, createLogger } from '../logger';
 import { createCorrelationId } from '../activity';
 import { observeFirstRead } from '../streams';
@@ -53,7 +54,7 @@ export type BalancedNodeConfig = LoggerOptions & {
   retries?: number | OpperationRetryOptions;
 };
 
-export type ResolverNodeConfig = {
+export type ResolverNodeConfig = CnsVerificationOptions & {
   signer: Signer;
   storageUrl: string;
   cdnUrl?: string;
@@ -68,8 +69,9 @@ export type ResolverNodeConfig = {
  * `DdcClient` and `FileStorage` wire the resolver up identically, so this is shared
  * between the two rather than duplicated.
  */
-export const createResolverNode = ({ signer, storageUrl, cdnUrl, retries, logger }: ResolverNodeConfig) => {
-  const resolver = new EndpointResolver({ signer, storageUrl, cdnUrl, logger });
+export const createResolverNode = ({ retries, ...config }: ResolverNodeConfig) => {
+  const { logger } = config;
+  const resolver = new EndpointResolver(config);
 
   return new BalancedNode({ resolver, retries, logger });
 };

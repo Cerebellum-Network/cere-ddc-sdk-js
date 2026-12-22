@@ -13,6 +13,9 @@ import {
   AuthToken,
   OpperationRetryOptions,
   CnsRecordGetOptions,
+  CnsSignerPolicy,
+  CnsVerificationOptions,
+  isSameAccount,
 } from '@cere-ddc-sdk/ddc';
 import { FileStorage, File, FileStoreOptions, FileResponse, FileReadOptions } from '@cere-ddc-sdk/file-storage';
 import {
@@ -30,38 +33,44 @@ import {
 
 import { DagNodeUri, DdcUri, FileUri } from './DdcUri';
 
-export type DdcClientConfig = LoggerOptions & {
-  /**
-   * The blockchain to connect to: a well-known network name, a websocket RPC URL, or an
-   * already-connected `CereClient`.
-   */
-  blockchain: ChainConfig;
+export type DdcClientConfig = LoggerOptions &
+  CnsVerificationOptions & {
+    /**
+     * The blockchain to connect to: a well-known network name, a websocket RPC URL, or an
+     * already-connected `CereClient`.
+     */
+    blockchain: ChainConfig;
 
-  /**
-   * The ID of the DDC cluster this client operates against.
-   */
-  clusterId: ClusterId;
+    /**
+     * The ID of the DDC cluster this client operates against.
+     */
+    clusterId: ClusterId;
 
-  /**
-   * The endpoint used for all write operations (and reads, when `cdnUrl` isn't set).
-   */
-  storageUrl: string;
+    /**
+     * The endpoint used for all write operations (and reads, when `cdnUrl` isn't set).
+     */
+    storageUrl: string;
 
-  /**
-   * The endpoint used for read operations. Falls back to `storageUrl` when omitted.
-   */
-  cdnUrl?: string;
+    /**
+     * The endpoint used for read operations. Falls back to `storageUrl` when omitted.
+     */
+    cdnUrl?: string;
 
-  /**
-   * How node operations (uploads, reads, DAG node and CNS record calls) are retried when they fail for a
-   * transient, node-side reason, such as a storage node restarting or a coordinator missing its replication
-   * quorum. Pass a number to set how many times to retry after the first attempt (`0` disables retries), or
-   * an object for full control over the backoff. By default an operation is attempted up to five times with
-   * a jittered backoff growing from about 0.5 to 4 seconds, about 7.5-11 seconds in total. Errors such as
-   * access denied or invalid arguments are never retried.
-   */
-  retries?: number | OpperationRetryOptions;
-};
+    /**
+     * How node operations (uploads, reads, DAG node and CNS record calls) are retried when they fail for a
+     * transient, node-side reason, such as a storage node restarting or a coordinator missing its replication
+     * quorum. Pass a number to set how many times to retry after the first attempt (`0` disables retries), or
+     * an object for full control over the backoff. By default an operation is attempted up to five times with
+     * a jittered backoff growing from about 0.5 to 4 seconds, about 7.5-11 seconds in total. Errors such as
+     * access denied or invalid arguments are never retried.
+     */
+    retries?: number | OpperationRetryOptions;
+  };
+
+/**
+ * How long a bucket owner read from the chain is trusted for CNS record checks.
+ */
+const BUCKET_OWNER_CACHE_TTL = 60_000;
 
 type DepositBalanceOptions = {
   allowExtra?: boolean;
@@ -80,6 +89,7 @@ export class DdcClient {
   private readonly signer: Signer;
   private readonly logger: Logger;
   private readonly clusterId: ClusterId;
+  private readonly bucketOwners = new Map<BucketId, { ownerId: Promise<AccountId | undefined>; expiresAt: number }>();
 
   constructor(uriOrSigner: Signer | string, config: DdcClientConfig) {
     if (!config?.clusterId) {
@@ -107,12 +117,19 @@ export class DdcClient {
     this.signer = signer;
     this.logger = logger;
     this.clusterId = config.clusterId;
+
+    const cnsVerification: CnsVerificationOptions = {
+      verifyCnsRecords: config.verifyCnsRecords,
+      isTrustedCnsSigner: this.createCnsSignerPolicy(config.isTrustedCnsSigner),
+    };
+
     this.ddcNode = createResolverNode({
       signer,
       storageUrl: config.storageUrl,
       cdnUrl: config.cdnUrl,
       retries: config.retries,
       logger,
+      ...cnsVerification,
     });
     this.fileStorage = new FileStorage({
       signer,
@@ -120,6 +137,7 @@ export class DdcClient {
       cdnUrl: config.cdnUrl,
       retries: config.retries,
       logger,
+      ...cnsVerification,
     });
 
     logger.debug(config, 'DdcClient created');
@@ -356,6 +374,44 @@ export class DdcClient {
     this.logger.info('Bucket %s created in cluster %s in TX: %s', bucketId, this.clusterId, response.txHash);
 
     return bucketId;
+  }
+
+  /**
+   * The bucket's on-chain owner, cached for `BUCKET_OWNER_CACHE_TTL` so that CNS reads don't query the
+   * chain each time. A failed lookup is not cached.
+   */
+  private getBucketOwner(bucketId: BucketId) {
+    const cached = this.bucketOwners.get(bucketId);
+
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.ownerId;
+    }
+
+    const ownerId = this.client.customers.getBucket(bucketId).then((bucket) => bucket?.ownerId);
+
+    this.bucketOwners.set(bucketId, { ownerId, expiresAt: Date.now() + BUCKET_OWNER_CACHE_TTL });
+    ownerId.catch(() => {
+      if (this.bucketOwners.get(bucketId)?.ownerId === ownerId) {
+        this.bucketOwners.delete(bucketId);
+      }
+    });
+
+    return ownerId;
+  }
+
+  /**
+   * Trusts CNS records signed by the bucket's on-chain owner, then defers to the caller's policy.
+   */
+  private createCnsSignerPolicy(isTrustedCnsSigner?: CnsSignerPolicy): CnsSignerPolicy {
+    return async (params) => {
+      const ownerId = await this.getBucketOwner(params.bucketId);
+
+      if (ownerId && isSameAccount(ownerId, params.signer)) {
+        return true;
+      }
+
+      return isTrustedCnsSigner ? isTrustedCnsSigner(params) : false;
+    };
   }
 
   /**

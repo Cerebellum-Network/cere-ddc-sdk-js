@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises';
 
 import { DdcClient, DdcClientConfig, UriSigner, JsonSigner } from '@cere-ddc-sdk/ddc-client';
+import { isSameAccount } from '@cere-ddc-sdk/ddc';
 import type { ClusterId } from '@cere-ddc-sdk/blockchain';
 
 export { createCorrelationId } from '@cere-ddc-sdk/ddc-client';
@@ -32,6 +33,16 @@ export type CreateClientOptions = {
    * below when omitted.
    */
   cdnUrl?: string;
+
+  /**
+   * Addresses whose CNS records are accepted besides the bucket owner and the actor wallet.
+   */
+  trustedCnsSigner?: string[];
+
+  /**
+   * Whether CNS records are checked before use. Defaults to `true`.
+   */
+  verifyCns?: boolean;
 };
 
 /**
@@ -75,6 +86,7 @@ export const createClient = async (options: CreateClientOptions) => {
   const storageUrl = options.storageUrl || defaults?.storageUrl;
   const cdnUrl = options.cdnUrl || defaults?.cdnUrl;
   const signer = await createSigner(options.signer, options.signerType, options.signerPassphrase);
+  const trustedCnsSigners = options.trustedCnsSigner ?? [];
 
   if (!options.clusterId || !storageUrl) {
     throw new Error(
@@ -89,6 +101,10 @@ export const createClient = async (options: CreateClientOptions) => {
     storageUrl,
     cdnUrl,
     logLevel: options.logLevel as DdcClientConfig['logLevel'],
+    verifyCnsRecords: options.verifyCns,
+    isTrustedCnsSigner: trustedCnsSigners.length
+      ? ({ signer }) => trustedCnsSigners.some((address) => isSameAccount(address, signer))
+      : undefined,
   });
 };
 

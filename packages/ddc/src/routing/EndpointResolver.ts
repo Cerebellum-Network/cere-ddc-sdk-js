@@ -4,6 +4,7 @@ import { StorageNode, StorageNodeConfig } from '../nodes';
 import { RouterOperation } from './RoutingStrategy';
 import { Logger, LoggerOptions, createLogger } from '../logger';
 import { AuthToken, createSdkToken, isValidSdkToken } from '../auth';
+import type { CnsVerificationOptions } from '../CnsApi';
 
 export type EndpointResolverConfig = {
   signer: Signer;
@@ -17,7 +18,8 @@ export type EndpointResolverConfig = {
    * The endpoint used for read operations. Falls back to `storageUrl` when omitted.
    */
   cdnUrl?: string;
-} & LoggerOptions;
+} & LoggerOptions &
+  CnsVerificationOptions;
 
 const READ_OPERATIONS = new Set<RouterOperation>([
   RouterOperation.READ_PIECE,
@@ -54,9 +56,11 @@ export class EndpointResolver {
   private storageUrl: string;
   private cdnUrl?: string;
   private sdkTokenPromise?: Promise<AuthToken>;
+  private cnsVerification: CnsVerificationOptions;
 
-  constructor({ signer, storageUrl, cdnUrl, ...config }: EndpointResolverConfig) {
+  constructor({ signer, storageUrl, cdnUrl, verifyCnsRecords, isTrustedCnsSigner, ...config }: EndpointResolverConfig) {
     this.signer = signer;
+    this.cnsVerification = { verifyCnsRecords, isTrustedCnsSigner };
     this.storageUrl = storageUrl;
     this.cdnUrl = cdnUrl;
     this.logger = createLogger('EndpointResolver', config);
@@ -96,6 +100,7 @@ export class EndpointResolver {
       url,
       logger: this.logger,
       authToken,
+      ...this.cnsVerification,
       ...config,
     });
 
