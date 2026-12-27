@@ -67,7 +67,7 @@ yargs(hideBin(process.argv))
     type: 'string',
     array: true,
     describe:
-      'Address whose CNS records are accepted, besides the bucket owner and the actor wallet. Repeat for more addresses',
+      "Address whose CNS records are accepted, besides the bucket owner, the owner's on-chain delegates and the actor wallet. Repeat for more addresses",
   })
   .option('verifyCns', {
     type: 'boolean',

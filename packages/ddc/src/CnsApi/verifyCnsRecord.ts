@@ -8,7 +8,7 @@ import { Signature_Algorithm as SigAlg } from '../grpc/common/signature';
  * Decides whether a CNS record signer may publish names in a bucket.
  *
  * `signer` is the SS58 address of the key that signed the record. Return `true` only for keys
- * you trust to write the bucket's names, such as the bucket owner.
+ * you trust to write the bucket's names, such as accounts the owner gave an access token.
  *
  * @group Content Name System (CNS)
  */
@@ -36,7 +36,8 @@ export type CnsVerificationOptions = {
 
   /**
    * Approves CNS record signers other than the SDK's own signer. `DdcClient` approves the
-   * bucket owner read from the chain, and then asks this policy.
+   * bucket owner and the owner's delegates (on-chain proxies of type `Any` or `NonTransfer`), both
+   * read from the chain, and then asks this policy.
    */
   isTrustedCnsSigner?: CnsSignerPolicy;
 };

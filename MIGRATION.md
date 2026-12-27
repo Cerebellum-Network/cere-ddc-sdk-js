@@ -7,8 +7,9 @@ check, a node could point a name at different content. A record is accepted only
 
 - its signature is valid;
 - it is the record for the name you asked for;
-- its signer is the bucket's on-chain owner (`DdcClient` looks this up), your own signing account, or
-  approved by your `isTrustedCnsSigner` policy.
+- its signer is the bucket's on-chain owner or, from 4.1, one of the owner's on-chain delegates
+  (`DdcClient` looks both up), your own signing account, or approved by your `isTrustedCnsSigner` policy.
+  Delegates are the owner's proxies of type `Any` or `NonTransfer`.
 
 Otherwise `read`, `resolveName` and `getCnsRecord` throw `CnsRecordVerificationError`, exported from
 both `@cere-ddc-sdk/ddc` and `@cere-ddc-sdk/ddc-client`. A name that does not exist still behaves as
@@ -16,8 +17,8 @@ before.
 
 ### Who is affected
 
-- **Names written by an account other than the bucket owner**, for example with an access token the
-  owner delegated. Approve those accounts:
+- **Names written by an account that is neither the bucket owner nor an on-chain delegate**, for example
+  with an access token the owner gave it. Approve those accounts:
 
   ```ts
   const trusted = new Set(['5Grw...', '5FHn...']); // SS58 addresses of accounts allowed to write names

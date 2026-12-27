@@ -35,7 +35,7 @@ export type CreateClientOptions = {
   cdnUrl?: string;
 
   /**
-   * Addresses whose CNS records are accepted besides the bucket owner and the actor wallet.
+   * Addresses whose CNS records are accepted besides the bucket owner, the owner's on-chain delegates and the actor wallet.
    */
   trustedCnsSigner?: string[];
 

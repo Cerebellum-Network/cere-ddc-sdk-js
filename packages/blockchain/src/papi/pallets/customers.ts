@@ -23,6 +23,9 @@ export type DepositOptions = {
   from?: AccountId;
 };
 
+// The proxy types whose on-chain call filter allows DdcCustomers calls. Storage nodes accept the same ones.
+const DELEGATE_PROXY_TYPES = ['Any', 'NonTransfer'];
+
 export interface CustomersPallet {
   /** Balance for an account in a cluster: the contract balance if the cluster has a deposit contract, else the pallet ledger. */
   getStackingInfo(clusterId: ClusterId, accountId: AccountId): Promise<StakingInfo | undefined>;
@@ -30,6 +33,8 @@ export interface CustomersPallet {
   getBucket(bucketId: BucketId): Promise<Bucket | undefined>;
   getBucketsCount(): Promise<number>;
   listBuckets(): Promise<Bucket[]>;
+  /** The accounts that may act for `accountId` on DDC: its on-chain proxies of type `Any` or `NonTransfer`. */
+  getDelegates(accountId: AccountId): Promise<AccountId[]>;
   createBucket(clusterId: ClusterId, params: BucketParams): Sendable;
   setBucketParams(bucketId: BucketId, params: BucketParams): Sendable;
   removeBuckets(...bucketIds: BucketId[]): Sendable;
@@ -144,6 +149,14 @@ export function createCustomersPallet(api: CereApi): CustomersPallet {
     async listBuckets() {
       const entries = await api.query.DdcCustomers.Buckets.getEntries();
       return entries.map((e) => toBucket(e.value));
+    },
+    async getDelegates(accountId) {
+      const [grants] = await api.query.Proxy.Proxies.getValue(accountId);
+      const delegates = grants
+        .filter((grant) => DELEGATE_PROXY_TYPES.includes(grant.proxy_type.type))
+        .map((grant) => grant.delegate);
+
+      return [...new Set(delegates)];
     },
     createBucket(clusterId, params) {
       // NOTE: the descriptor types `create_bucket`'s `bucket_params` arg as a

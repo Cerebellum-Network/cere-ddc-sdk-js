@@ -192,8 +192,9 @@ describe('DdcClient CNS signer policy (unit, offline)', () => {
   const createClient = (
     isTrustedCnsSigner?: CnsSignerPolicy,
     getBucket: (bucketId: bigint) => Promise<any> = ownerBucket,
+    getDelegates: (ownerId: string) => Promise<string[]> = async () => [],
   ) => {
-    const chain = { customers: { getBucket } };
+    const chain = { customers: { getBucket, getDelegates } };
 
     return new DdcClient(createRandomSigner(), {
       blockchain: chain as any,
@@ -225,6 +226,58 @@ describe('DdcClient CNS signer policy (unit, offline)', () => {
     await expect(
       (await cnsReadPolicy(createClient(({ signer }) => signer === stranger.address)))(params),
     ).resolves.toBe(true);
+  });
+
+  it("trusts the bucket owner's on-chain delegates", async () => {
+    await Promise.all([owner.isReady(), stranger.isReady()]);
+    const requested: string[] = [];
+    // The chain may answer with a different SS58 prefix than the one the policy is asked about.
+    const getDelegates = async (ownerId: string) => {
+      requested.push(ownerId);
+
+      return [encodeAddress(stranger.publicKey, 42)];
+    };
+    const policy = await cnsReadPolicy(createClient(undefined, ownerBucket, getDelegates));
+
+    await expect(policy({ bucketId: BUCKET_ID, name: NAME, signer: stranger.address })).resolves.toBe(true);
+    expect(requested).toEqual([owner.address]);
+  });
+
+  it('does not look up delegates of a bucket that does not exist', async () => {
+    await stranger.isReady();
+    const getDelegates = async () => {
+      throw new Error('must not be called');
+    };
+    const policy = await cnsReadPolicy(createClient(undefined, async () => undefined, getDelegates));
+
+    await expect(policy({ bucketId: BUCKET_ID, name: NAME, signer: stranger.address })).resolves.toBe(false);
+  });
+
+  it('looks up delegates once, only for signers other than the owner, and retries a failed lookup', async () => {
+    await Promise.all([owner.isReady(), stranger.isReady()]);
+    let lookups = 0;
+    const getDelegates = async () => {
+      lookups += 1;
+
+      if (lookups === 1) {
+        throw new Error('RPC down');
+      }
+
+      return [stranger.address];
+    };
+    const policy = await cnsReadPolicy(createClient(undefined, ownerBucket, getDelegates));
+    const params = { bucketId: BUCKET_ID, name: NAME, signer: stranger.address };
+
+    await expect(policy({ ...params, signer: owner.address })).resolves.toBe(true);
+    expect(lookups).toBe(0);
+
+    await expect(policy(params)).rejects.toThrow('RPC down');
+
+    for (let i = 0; i < 5; i++) {
+      await expect(policy(params)).resolves.toBe(true);
+    }
+
+    expect(lookups).toBe(2);
   });
 
   it('keeps verification on by default', async () => {
