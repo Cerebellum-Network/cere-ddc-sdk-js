@@ -403,8 +403,9 @@ export class DdcClient {
   }
 
   /**
-   * Trusts CNS records signed by the bucket's on-chain owner or one of the owner's delegates, the accounts
-   * storage nodes let act for the owner, then defers to the caller's policy.
+   * Trusts CNS records signed by the bucket's on-chain owner, a signer the caller's policy approves, or one
+   * of the owner's delegates, the accounts storage nodes let act for the owner. Delegates are read last, so
+   * that a signer the policy approves does not depend on that read.
    */
   private createCnsSignerPolicy(isTrustedCnsSigner?: CnsSignerPolicy): CnsSignerPolicy {
     const { customers } = this.client;
@@ -414,19 +415,17 @@ export class DdcClient {
     return async (params) => {
       const ownerId = await getBucketOwner(params.bucketId);
 
-      if (ownerId) {
-        if (isSameAccount(ownerId, params.signer)) {
-          return true;
-        }
-
-        const delegates = await getDelegates(ownerId);
-
-        if (delegates.some((delegate) => isSameAccount(delegate, params.signer))) {
-          return true;
-        }
+      if (ownerId && isSameAccount(ownerId, params.signer)) {
+        return true;
       }
 
-      return isTrustedCnsSigner ? isTrustedCnsSigner(params) : false;
+      if (isTrustedCnsSigner && (await isTrustedCnsSigner(params))) {
+        return true;
+      }
+
+      const delegates = ownerId ? await getDelegates(ownerId) : [];
+
+      return delegates.some((delegate) => isSameAccount(delegate, params.signer));
     };
   }
 

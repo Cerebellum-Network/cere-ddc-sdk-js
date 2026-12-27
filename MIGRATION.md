@@ -1,4 +1,4 @@
-# Migrating from 3.x to 4.0
+# Migrating from 3.x to 4.x
 
 ## CNS records are checked before use
 
@@ -14,6 +14,10 @@ check, a node could point a name at different content. A record is accepted only
 Otherwise `read`, `resolveName` and `getCnsRecord` throw `CnsRecordVerificationError`, exported from
 both `@cere-ddc-sdk/ddc` and `@cere-ddc-sdk/ddc-client`. A name that does not exist still behaves as
 before.
+
+`DdcClient` caches owners and delegates for 60 seconds. For up to that long, names written by a delegate
+you just added may be rejected, and names written by one you just removed are still accepted. After that, a
+removed delegate's names are rejected, so store them again with another trusted account before you remove it.
 
 ### Who is affected
 

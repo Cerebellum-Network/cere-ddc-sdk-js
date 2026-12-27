@@ -54,11 +54,16 @@ describeChain('papi customers — delegates (live)', () => {
 
     try {
       const entries = await client.api.query.Proxy.Proxies.getEntries();
-      const entry = entries.find(({ value: [grants] }) => grants.some(({ proxy_type }) => proxy_type.type === 'Any'))!;
-      const { delegate } = entry.value[0].find(({ proxy_type }) => proxy_type.type === 'Any')!;
+      const [example] = entries.flatMap(({ keyArgs: [owner], value: [grants] }) =>
+        grants.filter(({ proxy_type }) => proxy_type.type === 'Any').map(({ delegate }) => ({ owner, delegate })),
+      );
 
-      await expect(client.customers.getDelegates(entry.keyArgs[0])).resolves.toContain(delegate);
-      await expect(client.customers.getDelegates(delegate)).resolves.toEqual(expect.any(Array));
+      if (!example) {
+        throw new Error(`No account on ${network} has a proxy of type Any to test with`);
+      }
+
+      await expect(client.customers.getDelegates(example.owner)).resolves.toContain(example.delegate);
+      await expect(client.customers.getDelegates(example.delegate)).resolves.toEqual(expect.any(Array));
     } finally {
       client.disconnect();
     }

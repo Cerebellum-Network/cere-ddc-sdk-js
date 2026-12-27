@@ -35,9 +35,9 @@ export type CnsVerificationOptions = {
   verifyCnsRecords?: boolean;
 
   /**
-   * Approves CNS record signers other than the SDK's own signer. `DdcClient` approves the
-   * bucket owner and the owner's delegates (on-chain proxies of type `Any` or `NonTransfer`), both
-   * read from the chain, and then asks this policy.
+   * Approves CNS record signers other than the SDK's own signer. `DdcClient` also
+   * approves the bucket owner and the owner's delegates (on-chain proxies of type `Any` or
+   * `NonTransfer`), both read from the chain. It asks this policy about every signer but the owner.
    */
   isTrustedCnsSigner?: CnsSignerPolicy;
 };

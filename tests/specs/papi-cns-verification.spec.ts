@@ -280,6 +280,65 @@ describe('DdcClient CNS signer policy (unit, offline)', () => {
     expect(lookups).toBe(2);
   });
 
+  it('does not need the delegates to trust a signer the app approved', async () => {
+    await stranger.isReady();
+    const getDelegates = async () => {
+      throw new Error('must not be called');
+    };
+    const policy = await cnsReadPolicy(createClient(() => true, ownerBucket, getDelegates));
+
+    await expect(policy({ bucketId: BUCKET_ID, name: NAME, signer: stranger.address })).resolves.toBe(true);
+  });
+
+  it('notices an added and a removed delegate after a minute', async () => {
+    await stranger.isReady();
+    let now = Date.now();
+    let delegates: string[] = [];
+    const realNow = Date.now;
+    Date.now = () => now;
+
+    try {
+      const policy = await cnsReadPolicy(createClient(undefined, ownerBucket, async () => delegates));
+      const params = { bucketId: BUCKET_ID, name: NAME, signer: stranger.address };
+
+      await expect(policy(params)).resolves.toBe(false);
+
+      delegates = [stranger.address];
+      now += 59_000;
+      await expect(policy(params)).resolves.toBe(false);
+      now += 1_000;
+      await expect(policy(params)).resolves.toBe(true);
+
+      delegates = [];
+      now += 60_000;
+      await expect(policy(params)).resolves.toBe(false);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it('resolves a name signed by a delegate, and rejects it when the signer is not one', async () => {
+    const record = await signRecord(stranger, { cid: CID, name: NAME });
+
+    const resolveName = (delegates: string[]) => {
+      const client = createClient(undefined, ownerBucket, async () => delegates);
+      const { resolver } = (client as any).ddcNode;
+      const getNode = resolver.getNode.bind(resolver);
+
+      resolver.getNode = async (...args: unknown[]) => {
+        const node = await getNode(...args);
+        node.cnsApi.api = { get: async () => ({ response: { record } }) };
+
+        return node;
+      };
+
+      return client.resolveName(BUCKET_ID, NAME);
+    };
+
+    expect((await resolveName([stranger.address])).toString()).toBe(new Cid(CID).toString());
+    await expect(resolveName([])).rejects.toThrow(CnsRecordVerificationError);
+  });
+
   it('keeps verification on by default', async () => {
     const node: StorageNode = await (createClient() as any).ddcNode.resolver.getNode('read-cns-record', BUCKET_ID);
 
