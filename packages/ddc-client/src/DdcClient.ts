@@ -68,9 +68,36 @@ export type DdcClientConfig = LoggerOptions &
   };
 
 /**
- * How long a bucket owner read from the chain is trusted for CNS record checks.
+ * How long bucket owners and their delegates read from the chain are trusted for CNS record checks.
  */
-const BUCKET_OWNER_CACHE_TTL = 60_000;
+const CNS_SIGNERS_CACHE_TTL = 60_000;
+
+/**
+ * Caches `load` results for `CNS_SIGNERS_CACHE_TTL` so that CNS reads don't query the chain each time.
+ * A failed lookup is not cached.
+ */
+const cacheLookup = <K, V>(load: (key: K) => Promise<V>) => {
+  const cache = new Map<K, { value: Promise<V>; expiresAt: number }>();
+
+  return (key: K) => {
+    const cached = cache.get(key);
+
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+
+    const value = load(key);
+
+    cache.set(key, { value, expiresAt: Date.now() + CNS_SIGNERS_CACHE_TTL });
+    value.catch(() => {
+      if (cache.get(key)?.value === value) {
+        cache.delete(key);
+      }
+    });
+
+    return value;
+  };
+};
 
 type DepositBalanceOptions = {
   allowExtra?: boolean;
@@ -89,7 +116,6 @@ export class DdcClient {
   private readonly signer: Signer;
   private readonly logger: Logger;
   private readonly clusterId: ClusterId;
-  private readonly bucketOwners = new Map<BucketId, { ownerId: Promise<AccountId | undefined>; expiresAt: number }>();
 
   constructor(uriOrSigner: Signer | string, config: DdcClientConfig) {
     if (!config?.clusterId) {
@@ -377,40 +403,29 @@ export class DdcClient {
   }
 
   /**
-   * The bucket's on-chain owner, cached for `BUCKET_OWNER_CACHE_TTL` so that CNS reads don't query the
-   * chain each time. A failed lookup is not cached.
-   */
-  private getBucketOwner(bucketId: BucketId) {
-    const cached = this.bucketOwners.get(bucketId);
-
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.ownerId;
-    }
-
-    const ownerId = this.client.customers.getBucket(bucketId).then((bucket) => bucket?.ownerId);
-
-    this.bucketOwners.set(bucketId, { ownerId, expiresAt: Date.now() + BUCKET_OWNER_CACHE_TTL });
-    ownerId.catch(() => {
-      if (this.bucketOwners.get(bucketId)?.ownerId === ownerId) {
-        this.bucketOwners.delete(bucketId);
-      }
-    });
-
-    return ownerId;
-  }
-
-  /**
-   * Trusts CNS records signed by the bucket's on-chain owner, then defers to the caller's policy.
+   * Trusts CNS records signed by the bucket's on-chain owner, a signer the caller's policy approves, or one
+   * of the owner's delegates, the accounts storage nodes let act for the owner. Delegates are read last, so
+   * that a signer the policy approves does not depend on that read.
    */
   private createCnsSignerPolicy(isTrustedCnsSigner?: CnsSignerPolicy): CnsSignerPolicy {
+    const { customers } = this.client;
+    const getBucketOwner = cacheLookup(async (bucketId: BucketId) => (await customers.getBucket(bucketId))?.ownerId);
+    const getDelegates = cacheLookup((ownerId: AccountId) => customers.getDelegates(ownerId));
+
     return async (params) => {
-      const ownerId = await this.getBucketOwner(params.bucketId);
+      const ownerId = await getBucketOwner(params.bucketId);
 
       if (ownerId && isSameAccount(ownerId, params.signer)) {
         return true;
       }
 
-      return isTrustedCnsSigner ? isTrustedCnsSigner(params) : false;
+      if (isTrustedCnsSigner && (await isTrustedCnsSigner(params))) {
+        return true;
+      }
+
+      const delegates = ownerId ? await getDelegates(ownerId) : [];
+
+      return delegates.some((delegate) => isSameAccount(delegate, params.signer));
     };
   }
 
