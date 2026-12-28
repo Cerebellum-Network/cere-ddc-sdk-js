@@ -1,6 +1,6 @@
 {
   "name": "@cere-ddc-sdk/eslint-config",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "main": "index.js",
   "private": true,
   "author": "Cere Network <contact@cere.io (https://www.cere.io/)",

@@ -1,16 +1,16 @@
 {
   "name": "@cere-ddc-sdk/tests",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Cere DDC SDK tests",
   "private": true,
   "scripts": {
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.papi.config.ts --runInBand"
   },
   "dependencies": {
-    "@cere-ddc-sdk/blockchain": "4.0.0",
-    "@cere-ddc-sdk/ddc": "4.0.0",
-    "@cere-ddc-sdk/ddc-client": "4.0.0",
-    "@cere-ddc-sdk/file-storage": "4.0.0",
+    "@cere-ddc-sdk/blockchain": "4.1.0",
+    "@cere-ddc-sdk/ddc": "4.1.0",
+    "@cere-ddc-sdk/ddc-client": "4.1.0",
+    "@cere-ddc-sdk/file-storage": "4.1.0",
     "@polkadot-labs/hdkd-helpers": "^0.0.31",
     "@types/jest": "^29.5.11",
     "hash-wasm": "^4.11.0",
